@@ -23,7 +23,10 @@ fi
 
 if [ -n "$RESTIC_PRE_BACKUP" ]; then
     echo "Starting pre-backup command ..."
-    eval "$RESTIC_PRE_BACKUP"
+    if ! eval "$RESTIC_PRE_BACKUP"; then
+        echo "Pre-backup command FAILED - skipping backup"
+        exit 1
+    fi
     echo "Done"
 else
     echo "Pre-backup command not found ..."
@@ -46,14 +49,17 @@ if [ -n "${RESTIC_STREAM}" ]; then
     exit 1
   fi
   # stream backup into repository
+  # pipefail so a failing $RESTIC_STREAM_CMD is not masked by the exit status of restic
+  set -o pipefail
   eval "$RESTIC_STREAM_CMD | restic backup --stdin --stdin-filename $RESTIC_STREAM_FILENAME --tag=$RESTIC_TAG >> $lastLogfile 2>&1"
+  backupRC=$?
+  set +o pipefail
 else
   # consider backup is present on the /data mount point
   restic backup /data ${RESTIC_JOB_ARGS} --tag=${RESTIC_TAG?"Missing environment variable RESTIC_TAG"} >> ${lastLogfile} 2>&1
+  backupRC=$?
 fi
 
-# Do not save full backup log to logfile but to backup-last.log
-backupRC=$?
 logLast "Finished backup at $(date)"
 if [[ $backupRC == 0 ]]; then
     echo "Backup Successful"
